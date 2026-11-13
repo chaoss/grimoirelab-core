@@ -295,7 +295,6 @@ class TestScheduleTask(GrimoireLabTestCase):
         job = _enqueue_task(task, scheduled_at=None)
 
         queue_rq = django_rq.get_queue(job.queue)
-        self.addCleanup(queue_rq.connection.flushdb)
 
         self.assertIn(job.uuid, queue_rq.job_ids)
         self.assertNotIn(job.uuid, queue_rq.scheduled_job_registry.get_job_ids())
@@ -316,7 +315,6 @@ class TestScheduleTask(GrimoireLabTestCase):
         job = _enqueue_task(task, scheduled_at=scheduled_at)
 
         queue_rq = django_rq.get_queue(job.queue)
-        self.addCleanup(queue_rq.connection.flushdb)
 
         self.assertNotIn(job.uuid, queue_rq.job_ids)
         self.assertIn(job.uuid, queue_rq.scheduled_job_registry.get_job_ids())
@@ -402,23 +400,12 @@ class TestMaintainTasks(GrimoireLabTestCase):
         A burst worker only stops when the queue is empty, so it would
         run jobs forever. 'max_jobs' limits the number of jobs the
         worker runs.
-
-        The RQ connection is a singleton that 'GrimoireLabTestCase'
-        doesn't flush, so jobs created by other tests can still be in
-        the queue. The connection is flushed before running the test,
-        so the worker only runs the jobs of this task. Otherwise, the
-        worker would spend 'max_jobs' running those jobs.
         """
 
         task_args = {
             "a": 1,
             "b": 2,
         }
-
-        # Remove jobs left by other tests
-        connection = django_rq.get_connection()
-        connection.flushdb()
-        self.addCleanup(connection.flushdb)
 
         # Limit the jobs to run because they are re-scheduled immediately
         task = schedule_task("callback_test_task", task_args, job_interval=0)
@@ -545,7 +532,6 @@ class TestMaintainTasks(GrimoireLabTestCase):
 
         # Start the job as a worker does
         connection = django_rq.get_connection()
-        self.addCleanup(connection.flushdb)
 
         job_rq = rq.job.Job.fetch(job_db.uuid, connection=connection)
         with connection.pipeline() as pipeline:
@@ -574,7 +560,6 @@ class TestMaintainTasks(GrimoireLabTestCase):
 
         # Set the job as started but without executions
         connection = django_rq.get_connection()
-        self.addCleanup(connection.flushdb)
 
         job_rq = rq.job.Job.fetch(job_db.uuid, connection=connection)
         job_rq.set_status(rq.job.JobStatus.STARTED)
@@ -600,7 +585,6 @@ class TestMaintainTasks(GrimoireLabTestCase):
 
         # Start the job with an execution that is already expired
         connection = django_rq.get_connection()
-        self.addCleanup(connection.flushdb)
 
         job_rq = rq.job.Job.fetch(job_db.uuid, connection=connection)
         with connection.pipeline() as pipeline:
@@ -629,7 +613,6 @@ class TestMaintainTasks(GrimoireLabTestCase):
 
         # Start the job with an expired execution and an alive one
         connection = django_rq.get_connection()
-        self.addCleanup(connection.flushdb)
 
         job_rq = rq.job.Job.fetch(job_db.uuid, connection=connection)
         with connection.pipeline() as pipeline:
