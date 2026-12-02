@@ -1,0 +1,16 @@
+---
+title: Generic events of chronicler
+category: changed
+author: Santiago Dueñas <sduenas@grimoirelab.org>
+issue: null
+notes: >
+  Add support for the generic events of chronicler. The event types
+  no longer include the data source, so `org.grimoirelab.events.git.commit`
+  is now `org.grimoirelab.events.commit`, and the data source is an
+  attribute of the events, called `datasource`. The consumer of the
+  identities reads the data source from that attribute and imports the
+  identities of all the types of events that chronicler defines for
+  them. The commit dates are now stored in the fields `author_date`
+  and `commit_date` of the events, so the index maps those names. The
+  indices that already exist keep the mapping of the old names.
+  This version needs a version of chronicler with the generic events.
