@@ -31,34 +31,25 @@ from sortinghat.core.errors import AlreadyExistsError, InvalidValueError
 from .consumer import Consumer, Entry
 from .consumer_pool import ConsumerPool
 
-from chronicler.events.core.git import (
-    GIT_EVENT_COMMIT_AUTHORED_BY,
-    GIT_EVENT_COMMIT_COMMITTED_BY,
-    GIT_EVENT_COMMIT_ACKED_BY,
-    GIT_EVENT_COMMIT_CO_AUTHORED_BY,
-    GIT_EVENT_COMMIT_HELPED_BY,
-    GIT_EVENT_COMMIT_MENTORED_BY,
-    GIT_EVENT_COMMIT_REPORTED_BY,
-    GIT_EVENT_COMMIT_REVIEWED_BY,
-    GIT_EVENT_COMMIT_SIGNED_OFF_BY,
-    GIT_EVENT_COMMIT_SUGGESTED_BY,
-    GIT_EVENT_COMMIT_TESTED_BY,
-)
+from chronicler.events.core.events import IdentityEvent
 
 
-IDENTITY_EVENTS = (
-    GIT_EVENT_COMMIT_AUTHORED_BY,
-    GIT_EVENT_COMMIT_COMMITTED_BY,
-    GIT_EVENT_COMMIT_ACKED_BY,
-    GIT_EVENT_COMMIT_CO_AUTHORED_BY,
-    GIT_EVENT_COMMIT_HELPED_BY,
-    GIT_EVENT_COMMIT_MENTORED_BY,
-    GIT_EVENT_COMMIT_REPORTED_BY,
-    GIT_EVENT_COMMIT_REVIEWED_BY,
-    GIT_EVENT_COMMIT_SIGNED_OFF_BY,
-    GIT_EVENT_COMMIT_SUGGESTED_BY,
-    GIT_EVENT_COMMIT_TESTED_BY,
-)
+def _get_identity_event_types(parent: type[IdentityEvent] = IdentityEvent) -> set[str]:
+    """Get the types of the events that have the data of an identity.
+
+    They are the types of all the classes that inherit from `IdentityEvent`.
+    """
+    types = set()
+
+    for kls in parent.__subclasses__():
+        if "TYPE" in vars(kls):
+            types.add(kls.TYPE)
+        types |= _get_identity_event_types(kls)
+
+    return types
+
+
+IDENTITY_EVENTS = frozenset(_get_identity_event_types())
 
 
 class SortingHatConsumer(Consumer):
@@ -89,7 +80,7 @@ class SortingHatConsumer(Consumer):
                 continue
 
             identity = entry.event.get("data", {})
-            source = identity.get("datasource")
+            source = entry.event.get("datasource")
             username = identity.get("username")
             email = identity.get("email")
             name = identity.get("name")

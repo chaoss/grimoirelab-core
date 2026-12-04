@@ -53,11 +53,11 @@ MAPPING = {
                         "type": "text",
                         "index": True,
                     },
-                    "AuthorDate": {
+                    "author_date": {
                         "type": "date",
                         "format": "EEE MMM d HH:mm:ss yyyy Z||EEE MMM d HH:mm:ss yyyy||strict_date_optional_time||epoch_millis",
                     },
-                    "CommitDate": {
+                    "commit_date": {
                         "type": "date",
                         "format": "EEE MMM d HH:mm:ss yyyy Z||EEE MMM d HH:mm:ss yyyy||strict_date_optional_time||epoch_millis",
                     },

@@ -23,8 +23,8 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 
-from chronicler.events.core.git import GIT_EVENT_COMMIT_COMMITTED_BY
-from grimoirelab.core.consumers.identities import SortingHatConsumer, GIT_EVENT_COMMIT_AUTHORED_BY
+from chronicler.events.core.events import CommitAuthoredBy, CommitCommittedBy, IdentityEvent
+from grimoirelab.core.consumers.identities import IDENTITY_EVENTS, SortingHatConsumer
 from grimoirelab.core.consumers.consumer import Entry
 
 from sortinghat.core.models import Individual
@@ -84,6 +84,13 @@ class TestSortingHatConsumer(GrimoireLabTestCase):
             # Verify all entries were acknowledged
             mock_ack.assert_called_with(["1-0", "2-0", "3-0"])
 
+    def test_identity_event_types(self):
+        """Test whether the identity events are the ones that inherit from IdentityEvent"""
+
+        self.assertIn(CommitAuthoredBy.TYPE, IDENTITY_EVENTS)
+        self.assertIn(CommitCommittedBy.TYPE, IDENTITY_EVENTS)
+        self.assertEqual(len(IDENTITY_EVENTS), len(IdentityEvent.__subclasses__()))
+
     def test_process_identities(self):
         """Test whether entries with identities are processed"""
 
@@ -92,11 +99,11 @@ class TestSortingHatConsumer(GrimoireLabTestCase):
                 message_id="1-0",
                 event={
                     "id": "event_1",
-                    "type": GIT_EVENT_COMMIT_AUTHORED_BY,
+                    "type": CommitAuthoredBy.TYPE,
+                    "datasource": "git",
                     "source": "https://github.com/chaoss/example.git",
                     "linkedevent": "commit_12345",
                     "data": {
-                        "datasource": "git",
                         "username": "johndoe",
                         "email": "johndoe@example.com",
                         "name": None,
@@ -109,11 +116,11 @@ class TestSortingHatConsumer(GrimoireLabTestCase):
                 message_id="2-0",
                 event={
                     "id": "event_2",
-                    "type": GIT_EVENT_COMMIT_COMMITTED_BY,
+                    "type": CommitCommittedBy.TYPE,
+                    "datasource": "git",
                     "source": "https://github.com/chaoss/example.git",
                     "linkedevent": "commit_12345",
                     "data": {
-                        "datasource": "git",
                         "username": "janedoe",
                         "email": "janedoe@example.com",
                         "name": "Jane Doe",
