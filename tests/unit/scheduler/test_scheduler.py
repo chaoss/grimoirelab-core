@@ -751,6 +751,13 @@ class TestCancelTask(GrimoireLabTestCase):
         job_rq = rq.job.Job.fetch(job_db.uuid, connection=connection)
         job_rq.set_status(rq.job.JobStatus.STARTED)
 
+        # The task had some runs and failures before
+        last_run = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+        task.runs = 3
+        task.failures = 2
+        task.last_run = last_run
+        task.save()
+
         # When the job is stopped, it must be already canceled,
         # so its callbacks don't re-schedule the task
         def check_job_canceled(connection, job_id):
@@ -770,8 +777,12 @@ class TestCancelTask(GrimoireLabTestCase):
         job_db.refresh_from_db()
         self.assertEqual(job_db.status, SchedulerStatus.CANCELED)
 
+        # The cancellation doesn't count as a run, but failures are reset
         task.refresh_from_db()
         self.assertEqual(task.status, SchedulerStatus.CANCELED)
+        self.assertEqual(task.runs, 3)
+        self.assertEqual(task.failures, 0)
+        self.assertEqual(task.last_run, last_run)
 
     def test_cancel_task_started_job_no_worker(self):
         """Started jobs without a worker are canceled"""
@@ -918,6 +929,10 @@ class TestRescheduleTask(GrimoireLabTestCase):
         task = SchedulerTestTask.create_task(task_args, 360, 10)
         _enqueue_task(task, scheduled_at=first_schedule_time)
 
+        # The task had some failures before
+        task.failures = 2
+        task.save()
+
         # Check initial state of the task
         self.assertEqual(task.task_id, f"grimoire:task:{task.uuid}")
         self.assertEqual(task.status, SchedulerStatus.ENQUEUED)
@@ -927,10 +942,37 @@ class TestRescheduleTask(GrimoireLabTestCase):
         reschedule_task(task.uuid)
         second_schedule_time = grimoirelab_toolkit.datetime.datetime_utcnow()
 
-        # Check if the task is rescheduled
+        # Check if the task is rescheduled and failures are reset
         task.refresh_from_db()
         self.assertEqual(task.status, SchedulerStatus.ENQUEUED)
         self.assertLess(task.scheduled_at, second_schedule_time)
+        self.assertEqual(task.failures, 0)
+
+    def test_reschedule_task_failed(self):
+        """A failed task gets all its retries back when it is rescheduled"""
+
+        task_args = {
+            "a": 1,
+            "b": 2,
+        }
+        last_run = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+
+        task = SchedulerTestTask.create_task(task_args, 360, 3)
+        task.status = SchedulerStatus.FAILED
+        task.runs = 3
+        task.failures = 3
+        task.last_run = last_run
+        task.save()
+
+        # Reschedule the task
+        reschedule_task(task.uuid)
+
+        # The task is rescheduled with no failures and the same runs
+        task.refresh_from_db()
+        self.assertEqual(task.status, SchedulerStatus.ENQUEUED)
+        self.assertEqual(task.runs, 3)
+        self.assertEqual(task.failures, 0)
+        self.assertEqual(task.last_run, last_run)
 
     @unittest.mock.patch("grimoirelab.core.scheduler.scheduler.send_stop_job_command")
     def test_reschedule_task_running(self, mock_stop_job):
@@ -955,7 +997,13 @@ class TestRescheduleTask(GrimoireLabTestCase):
 
         job_db.status = SchedulerStatus.RUNNING
         job_db.save()
+
+        # The task had some runs and failures before
+        last_run = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
         task.status = SchedulerStatus.RUNNING
+        task.runs = 3
+        task.failures = 2
+        task.last_run = last_run
         task.save()
 
         # Reschedule the task
@@ -970,9 +1018,13 @@ class TestRescheduleTask(GrimoireLabTestCase):
         job_db.refresh_from_db()
         self.assertEqual(job_db.status, SchedulerStatus.CANCELED)
 
-        # A new job was created
+        # A new job was created. The cancellation doesn't count
+        # as a run, but failures are reset
         task.refresh_from_db()
         self.assertEqual(task.status, SchedulerStatus.ENQUEUED)
+        self.assertEqual(task.runs, 3)
+        self.assertEqual(task.failures, 0)
+        self.assertEqual(task.last_run, last_run)
         self.assertEqual(task.jobs.count(), 2)
 
         new_job_db = task.jobs.exclude(uuid=job_db.uuid).get()

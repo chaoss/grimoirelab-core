@@ -132,6 +132,7 @@ def cancel_task(task_uuid: str) -> None:
 
     if task.status not in (SchedulerStatus.COMPLETED, SchedulerStatus.FAILED):
         task.status = SchedulerStatus.CANCELED
+        task.failures = 0
         task.save()
 
     logger.info("task canceled", task_uuid=task.uuid)
@@ -150,6 +151,10 @@ def reschedule_task(task_uuid: str) -> None:
     """
     task = find_task(task_uuid)
 
+    # The task gets all its retries back. The task is saved
+    # when the new job is scheduled.
+    task.failures = 0
+
     if task.status == SchedulerStatus.ENQUEUED:
         # Cancel the enqueued job and force the execution
         job = task.jobs.order_by("-scheduled_at").first()
@@ -163,8 +168,10 @@ def reschedule_task(task_uuid: str) -> None:
         _schedule_job(task, job, datetime_utcnow(), job.job_args)
     elif task.status == SchedulerStatus.RUNNING:
         # Cancel the running job and force the execution
+        # The cancellation doesn't count as a run of the task.
         job = task.jobs.order_by("-scheduled_at").first()
-        job.save_run(SchedulerStatus.CANCELED)
+        job.status = SchedulerStatus.CANCELED
+        job.save()
         _stop_job(job, task.default_job_queue)
         _enqueue_task(task)
     else:
