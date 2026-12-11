@@ -1,0 +1,12 @@
+---
+title: Cancellations counted as task runs
+category: fixed
+author: Santiago Dueñas <sduenas@grimoirelab.org>
+issue: null
+notes: >
+  Rescheduling a running task counted the cancellation of
+  its job as a new run of the task. Also, the number of
+  failures of a task was only reset when rescheduling a
+  running task, and never when canceling it. Now, canceling
+  or rescheduling a task resets its failures, so it gets all
+  its retries back, and cancellations aren't counted as runs.
