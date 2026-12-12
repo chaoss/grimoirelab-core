@@ -9,6 +9,14 @@ describe('utils/guessDatasource', () => {
     vi.clearAllMocks()
   })
 
+  test.each([
+    ['https://github.com/a/project', 'https://github.com/a/project'],
+    ['https://github.com/example/site.dev', 'https://github.com/example/site.dev'],
+    ['git+https://github.com/example/site.dev.git', 'https://github.com/example/site.dev']
+  ])('Recognizes the complete GitHub repo in %s', async (input, url) => {
+    expect(await guessDatasource(input)).toEqual({ datasource: 'github', url })
+  })
+
   test('Returns GitHub repo', async () => {
     let result = guessDatasource('http://github.com/grimoirelab/grimoirelab-core')
     expect((await result).datasource).toBe('github')
