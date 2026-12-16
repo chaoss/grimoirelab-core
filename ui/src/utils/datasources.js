@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 const GITHUB_REPO_REGEX =
-  '(?:git+)?(?:git://+)?(?:https?://)?github.com/([a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9]){1,38})/([a-zA-Z0-9-_]{1,100})(?:.+)?'
+  /^(?:git\+)?(?:git:\/\/|https?:\/\/)?(?:www\.)?github\.com\/([a-zA-Z0-9](?:[a-zA-Z0-9]|-[a-zA-Z0-9]){0,38})\/([a-zA-Z0-9_.-]{1,100}?)(?:\.git)?(?=[/?#]|$)/i
 const GITLAB_REPO_REGEX =
   '(?:git+)?(?:https?://)?gitlab.com/([a-zA-Z0-9._][a-zA-Z0-9-._]{1,200}[a-zA-Z0-9-_]|[a-zA-Z0-9_])/((?:[a-zA-Z0-9._][a-zA-Z0-9-._]*(?:/)?)+)(?:.+)?'
 const NPM_PACKAGE_REGEX = '(?:https?://)?npmjs.com/package/(.+)'
