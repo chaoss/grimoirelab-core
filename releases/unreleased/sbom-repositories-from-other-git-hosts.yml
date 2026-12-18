@@ -1,0 +1,12 @@
+---
+title: SBoM repositories from other Git hosts
+category: fixed
+author: Tanmay Baranwal <baranwaltanmay16@gmail.com>
+issue: 212
+notes: >
+  Loading an SBoM file only found the repositories hosted on
+  GitHub or GitLab, so packages from other hosts, like Codeberg
+  or a self-hosted Forgejo instance, were ignored. Locations
+  that point to a Git repository (`git+https://...`, `git://...`
+  or URLs ending in `.git`) are now added as Git repositories,
+  from which commits can be analyzed.
