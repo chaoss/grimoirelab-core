@@ -7,6 +7,10 @@ const GITLAB_REPO_REGEX =
 const NPM_PACKAGE_REGEX = '(?:https?://)?npmjs.com/package/(.+)'
 const NPM_REGISTRY_REGEX = '(?:https?://)?registry.npmjs.org/(.+)/-/.*'
 const PYPI_PACKAGE_REGEX = '^(?:https?://)?pypi.org/project/([a-zA-Z0-9.-_]+)(?:.+)?'
+// Repositories from other hosts, in the format of the SPDX `downloadLocation`
+// field: `git+https://host/repo`, `git://host/repo` or `https://host/repo.git`,
+// optionally followed by `@revision` or `#subpath`
+const GIT_REPO_REGEX = '^(git\\+)?((?:https?|git)://[^\\s/@#]+/[^\\s@#]*?)(\\.git)?/?(?:[@#].*)?$'
 
 const guessDatasource = async (repository) => {
   if (!repository) return null
@@ -48,6 +52,16 @@ const guessDatasource = async (repository) => {
     return {
       datasource: 'gitlab',
       url: `https://gitlab.com/${gitlabRegex[1]}/${gitlabRegex[2]}`
+    }
+  }
+
+  // Only take URLs that are known to point to a Git repository, so links
+  // to websites or to package archives are not added as repositories
+  const gitRegex = repository.match(GIT_REPO_REGEX)
+  if (gitRegex && (gitRegex[1] || gitRegex[2].startsWith('git://') || gitRegex[3])) {
+    return {
+      datasource: 'git',
+      url: gitRegex[2]
     }
   }
 }
