@@ -166,7 +166,9 @@ class TestConsumer(GrimoireLabTestCase):
     def test_stop_consumer(self):
         """Test whether the consumer stops correctly"""
 
-        stop_event = multiprocessing.Event()
+        # 'fork' is needed to run a local function in the child process
+        mp_context = multiprocessing.get_context("fork")
+        stop_event = mp_context.Event()
 
         def start_consumer():
             consumer = SampleConsumer(
@@ -180,7 +182,7 @@ class TestConsumer(GrimoireLabTestCase):
             )
             consumer.start()
 
-        consumer_process = multiprocessing.Process(target=start_consumer)
+        consumer_process = mp_context.Process(target=start_consumer)
         consumer_process.start()
 
         stop_event.set()

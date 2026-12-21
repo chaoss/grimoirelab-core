@@ -130,7 +130,9 @@ def run_archivist():
 
     redis_host = redis.get_container_host_ip()
     redis_port = redis.get_exposed_port(6379)
-    process = multiprocessing.Process(target=_run_archivist, args=(redis_host, redis_port))
+    # 'fork' is needed to run a local function in the child process
+    mp_context = multiprocessing.get_context("fork")
+    process = mp_context.Process(target=_run_archivist, args=(redis_host, redis_port))
     process.start()
 
     yield process

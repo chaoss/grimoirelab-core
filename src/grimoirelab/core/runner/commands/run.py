@@ -164,7 +164,9 @@ def periodic_maintain_tasks(interval):
 def _maintenance_process(maintenance_interval):
     """Process to run maintenance tasks periodically."""
 
-    process = multiprocessing.Process(
+    # Use 'fork' because the process needs the Django setup of the parent.
+    # Python 3.14 changed the default start method on Linux to 'forkserver'.
+    process = multiprocessing.get_context("fork").Process(
         target=periodic_maintain_tasks, args=(maintenance_interval,), daemon=True
     )
     process.start()

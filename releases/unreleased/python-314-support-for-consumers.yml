@@ -1,0 +1,12 @@
+---
+title: Python 3.14 support for consumers
+category: fixed
+author: Miguel Ángel Fernández Sánchez <miguelangel.fsanchez@urjc.es>
+issue: 222
+notes: >
+  Consumers and the maintenance process failed on Python 3.14
+  because the default start method of `multiprocessing` on
+  Linux changed from `fork` to `forkserver`. Child processes
+  didn't get the logging and Django configuration of the
+  parent process. These processes are now always started
+  using `fork`.
