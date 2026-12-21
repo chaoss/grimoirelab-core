@@ -27,7 +27,12 @@ import rq
 import perceval.backend
 
 from grimoirelab.core.scheduler.jobs import GrimoireLabJob
-from grimoirelab.core.scheduler.tasks.chronicler import ChroniclerProgress, chronicler_job
+from grimoirelab.core.scheduler.tasks.chronicler import (
+    ChroniclerProgress,
+    GitHubArgumentGenerator,
+    chronicler_job,
+)
+from grimoirelab.core.scheduler.tasks.models import EventizerTask
 
 from ..base import GrimoireLabTestCase
 
@@ -394,3 +399,59 @@ class TestChroniclerProgress(GrimoireLabTestCase):
 
         d = progress.to_dict()
         self.assertEqual(d, expected)
+
+
+class TestGitHubArgumentGenerator(GrimoireLabTestCase):
+    """Unit tests for GitHubArgumentGenerator"""
+
+    def test_initial_args(self):
+        """Test if the arguments for the first run are generated"""
+
+        task_args = {
+            "uri": "https://github.com/example/repo",
+            "owner": "example",
+            "repository": "repo",
+        }
+
+        job_args = GitHubArgumentGenerator.initial_args(task_args)
+
+        expected = {
+            "owner": "example",
+            "repository": "repo",
+            "api_token": [],
+            "sleep_for_rate": True,
+        }
+        self.assertDictEqual(job_args, expected)
+
+    def test_initial_args_token(self):
+        """Test if a single token is converted into a list of tokens"""
+
+        task_args = {
+            "owner": "example",
+            "repository": "repo",
+            "api_token": "abcd",
+        }
+
+        job_args = GitHubArgumentGenerator.initial_args(task_args)
+
+        self.assertListEqual(job_args["api_token"], ["abcd"])
+
+    def test_new_task_job_args(self):
+        """Test if the first job of a GitHub task gets its arguments"""
+
+        task = EventizerTask.create_task(
+            task_args={
+                "uri": "https://github.com/example/repo",
+                "owner": "example",
+                "repository": "repo",
+            },
+            job_interval=3600,
+            job_max_retries=3,
+            datasource_type="github",
+            datasource_category="issue",
+        )
+
+        params = task.prepare_job_parameters()
+
+        self.assertEqual(params["job_args"]["owner"], "example")
+        self.assertEqual(params["job_args"]["repository"], "repo")
