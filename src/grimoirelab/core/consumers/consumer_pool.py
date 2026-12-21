@@ -17,12 +17,12 @@
 #
 
 import logging
+import multiprocessing
 import signal
 import time
 
 from collections import namedtuple
 from enum import Enum
-from multiprocessing import Process, Event
 from uuid import uuid4
 
 import redis
@@ -36,6 +36,12 @@ ConsumerData = namedtuple("ConsumerData", ["name", "pid", "process"])
 
 
 logger = structlog.get_logger(__name__)
+
+# Consumers must run in forked processes. They rely on the state of the
+# parent process (Django settings, structlog configuration), which is not
+# available when they are started with 'spawn' or 'forkserver', the
+# default start method on Linux since Python 3.14.
+_mp_context = multiprocessing.get_context("fork")
 
 
 class ConsumerPool:
@@ -91,7 +97,7 @@ class ConsumerPool:
         self.verbose = verbose
         self._consumers = {}
         self.connection = connection
-        self._stop_event = Event()
+        self._stop_event = _mp_context.Event()
 
     def start(self, burst: bool = False):
         """Start the consumer pool.
@@ -167,7 +173,7 @@ class ConsumerPool:
         }
         kwargs.update(self.extra_consumer_kwargs)
 
-        process = Process(target=_run_consumer, name=name, kwargs=kwargs)
+        process = _mp_context.Process(target=_run_consumer, name=name, kwargs=kwargs)
         process.start()
 
         data = ConsumerData(name=name, pid=process.pid, process=process)
