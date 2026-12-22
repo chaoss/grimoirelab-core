@@ -1,0 +1,12 @@
+---
+title: Identities API failing with JWT tokens
+category: fixed
+author: Santiago Dueñas <sduenas@grimoirelab.org>
+issue: null
+notes: >
+  Requests to the identities API (`/api/v1/identities/`) that were
+  authenticated with a JWT token failed with an import error. The
+  settings pointed to an `allow_any` handler that SortingHat no
+  longer has. GrimoireLab now uses the default handler of
+  `django-graphql-jwt`. Requests authenticated with a session,
+  like the ones made by the UI, were not affected.
