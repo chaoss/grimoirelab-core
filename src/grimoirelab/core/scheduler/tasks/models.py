@@ -166,6 +166,15 @@ class EventizerTask(Task):
         else:
             job_args = args_gen.initial_args(self.task_args)
 
+        # The secret with the credentials is always the one set
+        # in the task, so its changes apply from the next job.
+        secret_name = self.task_args.get("secret_name") if self.task_args else None
+
+        if secret_name:
+            job_args["secret_name"] = secret_name
+        else:
+            job_args.pop("secret_name", None)
+
         task_args["job_args"] = job_args
 
         return task_args

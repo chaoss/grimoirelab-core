@@ -22,11 +22,15 @@ import os
 import pickle
 import shutil
 import tempfile
+import unittest.mock
 
 import rq
 import perceval.backend
 
+from grimoirelab_toolkit.credential_manager import CredentialManager
+
 from grimoirelab.core.scheduler.jobs import GrimoireLabJob
+from grimoirelab.core.scheduler.models import SchedulerStatus
 from grimoirelab.core.scheduler.tasks.chronicler import (
     ChroniclerProgress,
     GitHubArgumentGenerator,
@@ -287,6 +291,159 @@ class TestChroniclerJob(GrimoireLabTestCase):
         )
 
         self.assertTrue(job.is_failed)
+
+    @unittest.mock.patch("grimoirelab.core.scheduler.tasks.chronicler.get_credential_manager")
+    def test_job_secret_name(self, mock_get_manager):
+        """Test if the credentials are retrieved when a secret name is given"""
+
+        manager = unittest.mock.create_autospec(CredentialManager, instance=True)
+        manager.resolve_credentials.return_value = {}
+        mock_get_manager.return_value = manager
+
+        job_args = {
+            "datasource_type": "git",
+            "datasource_category": "commit",
+            "events_stream": "events",
+            "stream_max_length": 500,
+            "job_args": {
+                "uri": "http://example.com/",
+                "gitpath": os.path.join(self.dir, "data/git_log.txt"),
+                "secret_name": "grimoirelab/git",
+            },
+        }
+
+        q = rq.Queue("test-queue", job_class=GrimoireLabJob, connection=self.conn, is_async=False)
+        job = q.enqueue(
+            f=chronicler_job, result_ttl=100, job_timeout=120, job_id="chonicler-git", **job_args
+        )
+
+        result = job.return_value()
+
+        self.assertEqual(result.summary.total, 9)
+        manager.resolve_credentials.assert_called_once_with(
+            secret_name="grimoirelab/git", field_names=unittest.mock.ANY
+        )
+
+    @unittest.mock.patch("grimoirelab.core.scheduler.tasks.chronicler.get_credential_manager")
+    def test_job_no_secret_name(self, mock_get_manager):
+        """Test if the credential manager is not used without a secret name"""
+
+        job_args = {
+            "datasource_type": "git",
+            "datasource_category": "commit",
+            "events_stream": "events",
+            "stream_max_length": 500,
+            "job_args": {
+                "uri": "http://example.com/",
+                "gitpath": os.path.join(self.dir, "data/git_log.txt"),
+            },
+        }
+
+        q = rq.Queue("test-queue", job_class=GrimoireLabJob, connection=self.conn, is_async=False)
+        job = q.enqueue(
+            f=chronicler_job, result_ttl=100, job_timeout=120, job_id="chonicler-git", **job_args
+        )
+
+        result = job.return_value()
+
+        self.assertEqual(result.summary.total, 9)
+        mock_get_manager.assert_not_called()
+
+    @unittest.mock.patch("grimoirelab.core.scheduler.tasks.chronicler.get_credential_manager")
+    def test_job_credential_manager_error(self, mock_get_manager):
+        """Test if the job fails when the credential manager can't be created"""
+
+        mock_get_manager.side_effect = ValueError("Missing parameters")
+
+        job_args = {
+            "datasource_type": "git",
+            "datasource_category": "commit",
+            "events_stream": "events",
+            "stream_max_length": 500,
+            "job_args": {
+                "uri": "http://example.com/",
+                "gitpath": os.path.join(self.dir, "data/git_log.txt"),
+                "secret_name": "grimoirelab/git",
+            },
+        }
+
+        q = rq.Queue("test-queue", job_class=GrimoireLabJob, connection=self.conn, is_async=False)
+        job = q.enqueue(
+            f=chronicler_job, result_ttl=100, job_timeout=120, job_id="chonicler-git", **job_args
+        )
+
+        self.assertTrue(job.is_failed)
+
+
+class TestEventizerTaskSecretName(GrimoireLabTestCase):
+    """Unit tests for the secret name of the eventizer tasks"""
+
+    def _create_task(self, task_args):
+        return EventizerTask.create_task(
+            task_args=task_args,
+            job_interval=3600,
+            job_max_retries=3,
+            datasource_type="git",
+            datasource_category="commit",
+        )
+
+    def _create_completed_job(self, task, job_args):
+        progress = ChroniclerProgress("job-1", "git", "commit")
+        task.jobs.create(
+            uuid="job-1",
+            job_num=1,
+            job_args={"job_args": job_args},
+            progress=progress.to_dict(),
+            status=SchedulerStatus.COMPLETED,
+        )
+        task.status = SchedulerStatus.COMPLETED
+        task.save()
+
+    def test_new_task(self):
+        """Test if the first job gets the secret name of the task"""
+
+        task = self._create_task(
+            {"uri": "https://example.com/repo", "secret_name": "grimoirelab/git"}
+        )
+
+        params = task.prepare_job_parameters()
+
+        self.assertEqual(params["job_args"]["secret_name"], "grimoirelab/git")
+
+    def test_new_task_no_secret_name(self):
+        """Test if no secret name is set when the task doesn't have one"""
+
+        task = self._create_task({"uri": "https://example.com/repo"})
+
+        params = task.prepare_job_parameters()
+
+        self.assertNotIn("secret_name", params["job_args"])
+
+    def test_secret_name_changed(self):
+        """Test if a resumed job gets the current secret name of the task"""
+
+        task = self._create_task(
+            {"uri": "https://example.com/repo", "secret_name": "grimoirelab/new"}
+        )
+        self._create_completed_job(
+            task, {"uri": "https://example.com/repo", "secret_name": "grimoirelab/old"}
+        )
+
+        params = task.prepare_job_parameters()
+
+        self.assertEqual(params["job_args"]["secret_name"], "grimoirelab/new")
+
+    def test_secret_name_removed(self):
+        """Test if a resumed job doesn't get a secret name removed from the task"""
+
+        task = self._create_task({"uri": "https://example.com/repo"})
+        self._create_completed_job(
+            task, {"uri": "https://example.com/repo", "secret_name": "grimoirelab/old"}
+        )
+
+        params = task.prepare_job_parameters()
+
+        self.assertNotIn("secret_name", params["job_args"])
 
 
 class TestChroniclerProgress(GrimoireLabTestCase):

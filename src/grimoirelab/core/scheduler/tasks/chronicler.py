@@ -30,6 +30,7 @@ import chronicler.eventizer
 
 from grimoirelab_toolkit.datetime import str_to_datetime
 
+from ...credentials import get_credential_manager
 from ...scheduler.errors import NotFoundError
 
 if typing.TYPE_CHECKING:
@@ -65,7 +66,9 @@ def chronicler_job(
     :param events_stream: Redis queue where the events will be published
     :param stream_max_length: maximum length of the stream
     :param job_args: extra arguments to pass to the job
-        (e.g., 'url', 'owner', 'repository')
+        (e.g., 'url', 'owner', 'repository'); when 'secret_name'
+        is given, the credentials stored in that secret are
+        retrieved from the credential manager
     """
     rq_job = rq.get_current_job()
 
@@ -77,9 +80,16 @@ def chronicler_job(
 
     backend_args = job_args.copy() if job_args else {}
 
+    secret_name = backend_args.pop("secret_name", None)
+    credential_manager = get_credential_manager() if secret_name else None
+
     # Get the generator to fetch the data items
     perceval_gen = perceval.backend.BackendItemsGenerator(
-        backend_class, backend_args, datasource_category
+        backend_class,
+        backend_args,
+        datasource_category,
+        credential_manager=credential_manager,
+        secret_name=secret_name,
     )
     progress = ChroniclerProgress(rq_job.id, datasource_type, datasource_category, None)
     rq_job.progress = progress
