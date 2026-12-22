@@ -1,0 +1,11 @@
+---
+title: GitHub repositories not fetched
+category: fixed
+author: Santiago Dueñas <sduenas@grimoirelab.org>
+issue: null
+notes: >
+  The first job of a GitHub task didn't receive any
+  argument, so the owner and the name of the repository
+  were never given to Perceval and the job failed. The
+  arguments are now generated for the first run of
+  these tasks.

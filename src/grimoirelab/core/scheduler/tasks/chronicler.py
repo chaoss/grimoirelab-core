@@ -331,6 +331,8 @@ class GitHubArgumentGenerator(ChroniclerArgumentGenerator):
         job_args["api_token"] = tokens
         job_args["sleep_for_rate"] = True
 
+        return job_args
+
     @staticmethod
     def resuming_args(
         task_args: dict[str, Any] | None,
