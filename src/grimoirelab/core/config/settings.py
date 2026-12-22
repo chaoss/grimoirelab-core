@@ -354,6 +354,19 @@ GRIMOIRELAB_JOB_TIMEOUT = int(os.environ.get("GRIMOIRELAB_JOB_TIMEOUT", -1))
 GRIMOIRELAB_GIT_STORAGE_PATH = os.environ.get("GRIMOIRELAB_GIT_PATH", "~/.perceval")
 
 #
+# Credential manager
+#
+# Eventizers retrieve the credentials of the data sources from
+# this manager. By default, it's OpenBao ('openbao'). Others, like
+# HashiCorp Vault ('hashicorp') or Bitwarden ('bitwarden'), can be used.
+#
+# The parameters of the manager are set with environment variables
+# named 'GRIMOIRELAB_<PREFIX>_<PARAMETER>', e.g. 'GRIMOIRELAB_OPENBAO_URL'
+# and 'GRIMOIRELAB_OPENBAO_TOKEN'. Only eventizers need them.
+#
+GRIMOIRELAB_CREDENTIAL_MANAGER = os.environ.get("GRIMOIRELAB_CREDENTIAL_MANAGER", "openbao")
+
+#
 # Archivist configuration
 #
 GRIMOIRELAB_ARCHIVIST = {
