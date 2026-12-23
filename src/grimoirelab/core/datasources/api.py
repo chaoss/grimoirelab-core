@@ -32,6 +32,7 @@ from drf_spectacular.utils import (
     OpenApiParameter,
 )
 from drf_spectacular.types import OpenApiTypes
+from django.db import transaction
 from django.db.models import Q
 from django.conf import settings
 from django.shortcuts import get_object_or_404
@@ -288,6 +289,10 @@ class CreateRepoSerializer(serializers.Serializer):
         return attrs
 
 
+class UpdateRepoSerializer(serializers.Serializer):
+    credential = serializers.CharField(allow_null=True, max_length=MAX_SIZE_CHAR_INDEX)
+
+
 @extend_schema_view(
     get=extend_schema(
         parameters=[
@@ -428,10 +433,12 @@ class CredentialList(generics.ListAPIView):
         return queryset
 
 
-class RepoDetail(generics.RetrieveDestroyAPIView):
+@extend_schema_view(patch=extend_schema(request=UpdateRepoSerializer))
+class RepoDetail(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = RepoDetailSerializer
     model = Repository
     lookup_field = "uuid"
+    http_method_names = ["get", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
         project = get_object_or_404(
@@ -442,6 +449,46 @@ class RepoDetail(generics.RetrieveDestroyAPIView):
         queryset = Repository.objects.filter(dataset__project=project).distinct()
 
         return queryset
+
+    def partial_update(self, request, *args, **kwargs):
+        """Change or remove the credential of a repository.
+
+        The credential is shared by all the projects of the repository,
+        so the tasks of the repository in every project are updated.
+        Their next jobs will use the new credential.
+        """
+        repository = self.get_object()
+
+        serializer = UpdateRepoSerializer(data=request.data)
+        if not serializer.is_valid():
+            return response.Response(serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+
+        secret_name = serializer.validated_data["credential"]
+
+        with transaction.atomic():
+            credential = None
+            if secret_name:
+                credential, _ = Credential.objects.get_or_create(secret_name=secret_name)
+
+            repository.credential = credential
+            repository.save()
+
+            for dataset in repository.dataset_set.select_related("task"):
+                if not dataset.task:
+                    continue
+
+                task_args = dict(dataset.task.task_args or {})
+                if credential:
+                    task_args["secret_name"] = credential.secret_name
+                else:
+                    task_args.pop("secret_name", None)
+
+                dataset.task.task_args = task_args
+                dataset.task.save()
+
+        response_serializer = self.get_serializer(repository)
+
+        return response.Response(response_serializer.data)
 
     def destroy(self, request, *args, **kwargs):
         project = get_object_or_404(
