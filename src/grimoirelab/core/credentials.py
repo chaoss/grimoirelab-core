@@ -28,6 +28,8 @@ from grimoirelab_toolkit.credential_manager import (
 )
 
 if typing.TYPE_CHECKING:
+    from typing import Any
+
     from grimoirelab_toolkit.credential_manager import (
         CredentialManager,
         ManagerParameter,
@@ -36,6 +38,17 @@ if typing.TYPE_CHECKING:
 
 
 ENV_VAR_PREFIX = "GRIMOIRELAB"
+
+SECRET_ARGUMENTS = frozenset(
+    [
+        "access_token",
+        "api_key",
+        "api_token",
+        "bot_token",
+        "password",
+    ]
+)
+"""Arguments of the Perceval backends with secret values."""
 
 
 def get_credential_manager() -> CredentialManager:
@@ -72,3 +85,17 @@ def credential_manager_env_var(spec: ManagerSpec, param: ManagerParameter) -> st
     """Name of the environment variable that sets a parameter of a manager."""
 
     return f"{ENV_VAR_PREFIX}_{spec.prefix}_{param.name}".upper()
+
+
+def find_secret_arguments(args: dict[str, Any]) -> list[str]:
+    """Find the arguments with secret values.
+
+    Secrets, like tokens or passwords, can't be given as arguments
+    of the tasks because they would be stored in GrimoireLab.
+    They must be stored in the credential manager instead.
+
+    :param args: arguments to check
+
+    :returns: sorted list with the names of the secret arguments
+    """
+    return sorted(arg for arg in args if arg in SECRET_ARGUMENTS)

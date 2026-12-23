@@ -24,6 +24,7 @@ from rest_framework import (
     serializers,
 )
 
+from ..credentials import find_secret_arguments
 from .models import SchedulerStatus
 from .tasks.models import (
     EventizerTask,
@@ -200,6 +201,20 @@ class EventizerTaskSerializer(TaskSerializerMixin):
         model = EventizerTask
         fields = TaskSerializerMixin.Meta.fields + ["datasource_type", "datasource_category"]
         task_args = TaskSerializerMixin.Meta.task_args + ["datasource_type", "datasource_category"]
+
+    def validate_task_args(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Task arguments must be a JSON object.")
+
+        secrets = find_secret_arguments(value)
+        if secrets:
+            msg = (
+                f"Secrets can't be given as task arguments: {', '.join(secrets)}. "
+                "Store them in the secrets manager and set 'secret_name' instead."
+            )
+            raise serializers.ValidationError(msg)
+
+        return value
 
 
 class RecommendAffiliationsTaskSerializer(TaskSerializerMixin):

@@ -575,13 +575,12 @@ class TestGitHubArgumentGenerator(GrimoireLabTestCase):
         expected = {
             "owner": "example",
             "repository": "repo",
-            "api_token": [],
             "sleep_for_rate": True,
         }
         self.assertDictEqual(job_args, expected)
 
-    def test_initial_args_token(self):
-        """Test if a single token is converted into a list of tokens"""
+    def test_initial_args_no_tokens(self):
+        """Test if tokens of old tasks are not given to the jobs"""
 
         task_args = {
             "owner": "example",
@@ -591,7 +590,7 @@ class TestGitHubArgumentGenerator(GrimoireLabTestCase):
 
         job_args = GitHubArgumentGenerator.initial_args(task_args)
 
-        self.assertListEqual(job_args["api_token"], ["abcd"])
+        self.assertNotIn("api_token", job_args)
 
     def test_new_task_job_args(self):
         """Test if the first job of a GitHub task gets its arguments"""

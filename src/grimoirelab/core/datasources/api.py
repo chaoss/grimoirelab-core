@@ -45,6 +45,7 @@ from .models import (
     Project,
 )
 from .utils import generate_uuid
+from ..credentials import find_secret_arguments
 from ..models import MAX_SIZE_CHAR_INDEX
 from ..permissions import IsAdmin
 from ..scheduler.api import EventizerTaskSerializer
@@ -255,7 +256,22 @@ class CreateRepoSerializer(serializers.Serializer):
     category = serializers.CharField()
     project__id = serializers.CharField()
     scheduler = serializers.JSONField(required=False)
+    backend_args = serializers.JSONField(required=False)
     credential = serializers.CharField(required=False, max_length=MAX_SIZE_CHAR_INDEX)
+
+    def validate_backend_args(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Backend arguments must be a JSON object.")
+
+        secrets = find_secret_arguments(value)
+        if secrets:
+            msg = (
+                f"Secrets can't be given as backend arguments: {', '.join(secrets)}. "
+                "Store them in the secrets manager and set the credential of the repository."
+            )
+            raise serializers.ValidationError(msg)
+
+        return value
 
     def validate(self, attrs):
         try:

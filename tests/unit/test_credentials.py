@@ -29,7 +29,7 @@ from grimoirelab_toolkit.credential_manager import (
     Secret,
 )
 
-from grimoirelab.core.credentials import get_credential_manager
+from grimoirelab.core.credentials import find_secret_arguments, get_credential_manager
 
 
 class MockedCredentialManager(CredentialManager):
@@ -126,3 +126,38 @@ class TestGetCredentialManager(SimpleTestCase):
 
         with self.assertRaisesRegex(ValueError, "Unknown credential manager: 'unknown'"):
             get_credential_manager()
+
+
+class TestFindSecretArguments(SimpleTestCase):
+    """Unit tests for find_secret_arguments"""
+
+    def test_secret_arguments(self):
+        """Test if the arguments with secrets are found"""
+
+        args = {
+            "owner": "example",
+            "password": "1234",
+            "api_token": ["abcd", "efgh"],
+            "user": "jdoe",
+            "access_token": "ijkl",
+            "api_key": "mnop",
+            "bot_token": "qrst",
+        }
+
+        secrets = find_secret_arguments(args)
+
+        self.assertListEqual(
+            secrets, ["access_token", "api_key", "api_token", "bot_token", "password"]
+        )
+
+    def test_no_secret_arguments(self):
+        """Test if no arguments are found when there are no secrets"""
+
+        args = {
+            "owner": "example",
+            "repository": "repo",
+            "user": "jdoe",
+            "secret_name": "grimoirelab/github",
+        }
+
+        self.assertListEqual(find_secret_arguments(args), [])

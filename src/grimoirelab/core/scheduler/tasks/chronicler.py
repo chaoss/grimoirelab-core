@@ -332,13 +332,6 @@ class GitHubArgumentGenerator(ChroniclerArgumentGenerator):
         job_args = {}
         job_args["owner"] = task_args["owner"]
         job_args["repository"] = task_args["repository"]
-
-        tokens = task_args.get("api_token", [])
-
-        if not isinstance(tokens, list):
-            tokens = [tokens]
-
-        job_args["api_token"] = tokens
         job_args["sleep_for_rate"] = True
 
         return job_args

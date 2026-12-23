@@ -99,6 +99,58 @@ class CreateTasksApiTest(APITestCase):
         self.assertEqual(response.data["job_max_retries"], 5)
         self.assertEqual(response.data["burst"], True)
 
+    def test_create_eventizer_task_secret_arguments(self):
+        """Test that secrets can't be given as arguments of eventizer tasks"""
+
+        url = reverse("tasks", kwargs={"task_type": "eventizer"})
+        data = {
+            "datasource_type": "github",
+            "datasource_category": "issue",
+            "task_args": {"owner": "example", "repository": "repo", "api_token": "abcd"},
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        error = (
+            "Secrets can't be given as task arguments: api_token. "
+            "Store them in the secrets manager and set 'secret_name' instead."
+        )
+        self.assertEqual(response.json(), {"task_args": [error]})
+        self.assertFalse(EventizerTask.objects.exists())
+
+    def test_create_eventizer_task_secret_name(self):
+        """Test creating an eventizer task with the name of a secret"""
+
+        url = reverse("tasks", kwargs={"task_type": "eventizer"})
+        task_args = {
+            "owner": "example",
+            "repository": "repo",
+            "secret_name": "grimoirelab/github",
+        }
+        data = {
+            "datasource_type": "github",
+            "datasource_category": "issue",
+            "task_args": task_args,
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["task_args"], task_args)
+
+    def test_create_eventizer_task_invalid_args(self):
+        """Test that the arguments of eventizer tasks must be a JSON object"""
+
+        url = reverse("tasks", kwargs={"task_type": "eventizer"})
+        data = {
+            "datasource_type": "git",
+            "datasource_category": "commit",
+            "task_args": ["https://github.com/example/repo.git"],
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json(), {"task_args": ["Task arguments must be a JSON object."]})
+
     def test_create_affiliate_task(self):
         """Test creating an affiliate task"""
 

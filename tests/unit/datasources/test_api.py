@@ -924,6 +924,52 @@ class RepoListApiTest(APITestCase):
         error = "Repository 'https://github.com/example/repo' already exists with a different credential."
         self.assertEqual(response.json(), {"non_field_errors": [error]})
 
+    def test_create_repository_secret_arguments(self):
+        """Test that secrets can't be given as backend arguments"""
+
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "backend_args": {
+                "owner": "example",
+                "repository": "repo",
+                "api_token": "abcd",
+                "password": "1234",
+            },
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        error = (
+            "Secrets can't be given as backend arguments: api_token, password. "
+            "Store them in the secrets manager and set the credential of the repository."
+        )
+        self.assertEqual(response.json(), {"backend_args": [error]})
+        self.assertFalse(Repository.objects.exists())
+
+    def test_create_repository_invalid_backend_args(self):
+        """Test that backend arguments must be a JSON object"""
+
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "backend_args": ["example", "repo"],
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.json(), {"backend_args": ["Backend arguments must be a JSON object."]}
+        )
+
     def test_create_repository_empty_credential(self):
         """Test that the credential can't be empty"""
 
