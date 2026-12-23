@@ -17,10 +17,62 @@
 #
 
 from django.test import TestCase
+from django.db.models import ProtectedError
 from django.db.utils import IntegrityError
 
-from grimoirelab.core.datasources.models import Repository, Ecosystem, Project, DataSet
+from grimoirelab.core.datasources.models import (
+    Credential,
+    Repository,
+    Ecosystem,
+    Project,
+    DataSet,
+)
 from grimoirelab.core.scheduler.tasks.models import EventizerTask
+
+
+class CredentialModelTest(TestCase):
+    """Unit tests for Credential model"""
+
+    def test_create_credential(self):
+        """Test creating a credential"""
+
+        credential = Credential.objects.create(secret_name="grimoirelab/github")
+        self.assertEqual(credential.secret_name, "grimoirelab/github")
+
+    def test_unique_secret_name(self):
+        """Test that two credentials can't have the same secret name"""
+
+        Credential.objects.create(secret_name="grimoirelab/github")
+        with self.assertRaises(IntegrityError):
+            Credential.objects.create(secret_name="grimoirelab/github")
+
+    def test_repository_credential(self):
+        """Test linking a credential to repositories"""
+
+        credential = Credential.objects.create(secret_name="grimoirelab/github")
+        repository = Repository.objects.create(
+            uuid="ABCD",
+            uri="https://github.com/example/repo",
+            datasource_type="github",
+            credential=credential,
+        )
+
+        self.assertEqual(repository.credential, credential)
+        self.assertListEqual(list(credential.repositories.all()), [repository])
+
+    def test_delete_credential_in_use(self):
+        """Test that a credential used by a repository can't be deleted"""
+
+        credential = Credential.objects.create(secret_name="grimoirelab/github")
+        Repository.objects.create(
+            uuid="ABCD",
+            uri="https://github.com/example/repo",
+            datasource_type="github",
+            credential=credential,
+        )
+
+        with self.assertRaises(ProtectedError):
+            credential.delete()
 
 
 class RepositoryModelTest(TestCase):
@@ -35,6 +87,7 @@ class RepositoryModelTest(TestCase):
         self.assertEqual(repository.uuid, "ABCD")
         self.assertEqual(repository.uri, "http://example.com")
         self.assertEqual(repository.datasource_type, "type1")
+        self.assertIsNone(repository.credential)
 
     def test_unique_together_constraint(self):
         """Test the unique_together constraint"""

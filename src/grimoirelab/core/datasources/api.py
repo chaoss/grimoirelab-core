@@ -37,12 +37,15 @@ from django.conf import settings
 from django.shortcuts import get_object_or_404
 
 from .models import (
+    Credential,
     DataSet,
     Repository,
     Ecosystem,
     Project,
 )
 from .utils import generate_uuid
+from ..models import MAX_SIZE_CHAR_INDEX
+from ..permissions import IsAdmin
 from ..scheduler.api import EventizerTaskSerializer
 from ..scheduler.scheduler import schedule_task, cancel_task
 
@@ -227,6 +230,7 @@ class RepoSerializer(serializers.ModelSerializer):
 
 class RepoDetailSerializer(RepoSerializer):
     categories = serializers.SerializerMethodField(read_only=True, method_name="get_categories")
+    credential = serializers.SlugRelatedField(read_only=True, slug_field="secret_name")
 
     class Meta:
         model = Repository
@@ -234,6 +238,7 @@ class RepoDetailSerializer(RepoSerializer):
             "uuid",
             "uri",
             "datasource_type",
+            "credential",
             "categories",
         ]
 
@@ -249,6 +254,7 @@ class CreateRepoSerializer(serializers.Serializer):
     category = serializers.CharField()
     project__id = serializers.CharField()
     scheduler = serializers.JSONField(required=False)
+    credential = serializers.CharField(required=False, max_length=MAX_SIZE_CHAR_INDEX)
 
     def validate(self, attrs):
         try:
@@ -262,6 +268,22 @@ class CreateRepoSerializer(serializers.Serializer):
         else:
             msg = f"Repository '{attrs['uri']}' with category '{attrs['category']}' already exists in project."
             raise serializers.ValidationError(msg)
+
+        # The credential is shared by all the projects of the repository,
+        # so it can only be changed explicitly
+        if "credential" in attrs:
+            repository = (
+                Repository.objects.filter(
+                    uri=attrs["uri"], datasource_type=attrs["datasource_type"]
+                )
+                .select_related("credential")
+                .first()
+            )
+            if repository:
+                current = repository.credential.secret_name if repository.credential else None
+                if current != attrs["credential"]:
+                    msg = f"Repository '{attrs['uri']}' already exists with a different credential."
+                    raise serializers.ValidationError(msg)
 
         return attrs
 
@@ -314,10 +336,19 @@ class RepoList(generics.ListCreateAPIView):
         # Validate request data
         serializer = CreateRepoSerializer(data=request.data)
         if serializer.is_valid():
+            # Create the credential if it does not exist yet
+            credential = None
+            secret_name = serializer.validated_data.get("credential")
+            if secret_name:
+                credential, _ = Credential.objects.get_or_create(secret_name=secret_name)
+
             # Create repository if it does not exist yet
             uuid = generate_uuid(str(request.data["uri"]), str(request.data["datasource_type"]))
             repository, _ = Repository.objects.get_or_create(
-                uri=request.data["uri"], datasource_type=request.data["datasource_type"], uuid=uuid
+                uri=request.data["uri"],
+                datasource_type=request.data["datasource_type"],
+                uuid=uuid,
+                defaults={"credential": credential},
             )
             # Create data set
             dataset = DataSet.objects.create(
@@ -334,7 +365,12 @@ class RepoList(generics.ListCreateAPIView):
             task_args = {"uri": request.data["uri"]}
 
             if "backend_args" in request.data:
-                task_args = request.data["backend_args"]
+                task_args = dict(request.data["backend_args"])
+
+            # The secret name is always the one of the repository
+            task_args.pop("secret_name", None)
+            if repository.credential:
+                task_args["secret_name"] = repository.credential.secret_name
 
             task = schedule_task(
                 "eventizer",
@@ -350,6 +386,46 @@ class RepoList(generics.ListCreateAPIView):
 
             return response.Response(response_serializer.data, status=status.HTTP_201_CREATED)
         return response.Response(serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+
+
+class CredentialSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Credential
+        fields = [
+            "secret_name",
+            "created_at",
+            "last_modified",
+        ]
+
+
+@extend_schema_view(
+    get=extend_schema(
+        parameters=[
+            OpenApiParameter("datasource_type", OpenApiTypes.STR, OpenApiParameter.QUERY),
+        ]
+    )
+)
+class CredentialList(generics.ListAPIView):
+    """List the credentials used by the repositories.
+
+    Only the names of the secrets are listed, never their values,
+    and only admin users can list them. Credentials can be filtered
+    by the type of the data sources of the repositories that use them.
+    """
+
+    serializer_class = CredentialSerializer
+    pagination_class = DataSourcesPaginator
+    permission_classes = [IsAdmin]
+    model = Credential
+
+    def get_queryset(self):
+        queryset = Credential.objects.all()
+
+        datasource = self.request.query_params.get("datasource_type")
+        if datasource is not None:
+            queryset = queryset.filter(repositories__datasource_type=datasource).distinct()
+
+        return queryset
 
 
 class RepoDetail(generics.RetrieveDestroyAPIView):
