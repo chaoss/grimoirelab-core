@@ -51,3 +51,7 @@ ecosystems_urlpatterns = [
         name="category-detail",
     ),
 ]
+
+settings_urlpatterns = [
+    path("credentials/", api.CredentialList.as_view(), name="credential-list"),
+]

@@ -20,6 +20,7 @@ import uuid
 from django.db.models import (
     CharField,
     CASCADE,
+    PROTECT,
     ForeignKey,
     OneToOneField,
 )
@@ -29,6 +30,7 @@ from ..scheduler.tasks.models import EventizerTask
 from ..models import (
     BaseModel,
     MAX_SIZE_CHAR_FIELD,
+    MAX_SIZE_CHAR_INDEX,
     MAX_SIZE_NAME_FIELD,
 )
 
@@ -36,15 +38,35 @@ INVALID_NAME_ERROR = """Field may only contain lowercase letters, numbers or hyp
     It may only start with a letter and cannot end with a hyphen."""
 
 
+class Credential(BaseModel):
+    """Reference to the credentials stored in a secrets manager.
+
+    GrimoireLab doesn't store credentials. It only stores the name
+    of the secret where they are stored in the credential manager
+    (e.g. the path of the secret in OpenBao). Eventizers retrieve
+    the credentials from that secret when they fetch data from
+    the repositories that use it.
+    """
+
+    secret_name = CharField(max_length=MAX_SIZE_CHAR_INDEX, unique=True)
+
+    class Meta:
+        ordering = ["secret_name"]
+
+
 class Repository(BaseModel):
     """Base class for repositories
 
-    A repository is composed of a backend and a URI.
+    A repository is composed of a backend and a URI. Optionally,
+    it can have the credential needed to fetch its data.
     """
 
     uuid = CharField(max_length=MAX_SIZE_CHAR_FIELD, default=uuid.uuid4, unique=True)
     uri = CharField(max_length=MAX_SIZE_CHAR_FIELD)
     datasource_type = CharField(max_length=MAX_SIZE_CHAR_FIELD)
+    credential = ForeignKey(
+        Credential, null=True, default=None, on_delete=PROTECT, related_name="repositories"
+    )
 
     class Meta:
         unique_together = [

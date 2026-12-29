@@ -32,17 +32,22 @@ from drf_spectacular.utils import (
     OpenApiParameter,
 )
 from drf_spectacular.types import OpenApiTypes
+from django.db import transaction
 from django.db.models import Q
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 
 from .models import (
+    Credential,
     DataSet,
     Repository,
     Ecosystem,
     Project,
 )
 from .utils import generate_uuid
+from ..credentials import find_secret_arguments
+from ..models import MAX_SIZE_CHAR_INDEX
+from ..permissions import IsAdmin
 from ..scheduler.api import EventizerTaskSerializer
 from ..scheduler.scheduler import schedule_task, cancel_task
 
@@ -227,6 +232,7 @@ class RepoSerializer(serializers.ModelSerializer):
 
 class RepoDetailSerializer(RepoSerializer):
     categories = serializers.SerializerMethodField(read_only=True, method_name="get_categories")
+    credential = serializers.SlugRelatedField(read_only=True, slug_field="secret_name")
 
     class Meta:
         model = Repository
@@ -234,6 +240,7 @@ class RepoDetailSerializer(RepoSerializer):
             "uuid",
             "uri",
             "datasource_type",
+            "credential",
             "categories",
         ]
 
@@ -249,6 +256,22 @@ class CreateRepoSerializer(serializers.Serializer):
     category = serializers.CharField()
     project__id = serializers.CharField()
     scheduler = serializers.JSONField(required=False)
+    backend_args = serializers.JSONField(required=False)
+    credential = serializers.CharField(required=False, max_length=MAX_SIZE_CHAR_INDEX)
+
+    def validate_backend_args(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Backend arguments must be a JSON object.")
+
+        secrets = find_secret_arguments(value)
+        if secrets:
+            msg = (
+                f"Secrets can't be given as backend arguments: {', '.join(secrets)}. "
+                "Store them in the secrets manager and set the credential of the repository."
+            )
+            raise serializers.ValidationError(msg)
+
+        return value
 
     def validate(self, attrs):
         try:
@@ -263,7 +286,27 @@ class CreateRepoSerializer(serializers.Serializer):
             msg = f"Repository '{attrs['uri']}' with category '{attrs['category']}' already exists in project."
             raise serializers.ValidationError(msg)
 
+        # The credential is shared by all the projects of the repository,
+        # so it can only be changed explicitly
+        if "credential" in attrs:
+            repository = (
+                Repository.objects.filter(
+                    uri=attrs["uri"], datasource_type=attrs["datasource_type"]
+                )
+                .select_related("credential")
+                .first()
+            )
+            if repository:
+                current = repository.credential.secret_name if repository.credential else None
+                if current != attrs["credential"]:
+                    msg = f"Repository '{attrs['uri']}' already exists with a different credential."
+                    raise serializers.ValidationError(msg)
+
         return attrs
+
+
+class UpdateRepoSerializer(serializers.Serializer):
+    credential = serializers.CharField(allow_null=True, max_length=MAX_SIZE_CHAR_INDEX)
 
 
 @extend_schema_view(
@@ -314,10 +357,19 @@ class RepoList(generics.ListCreateAPIView):
         # Validate request data
         serializer = CreateRepoSerializer(data=request.data)
         if serializer.is_valid():
+            # Create the credential if it does not exist yet
+            credential = None
+            secret_name = serializer.validated_data.get("credential")
+            if secret_name:
+                credential, _ = Credential.objects.get_or_create(secret_name=secret_name)
+
             # Create repository if it does not exist yet
             uuid = generate_uuid(str(request.data["uri"]), str(request.data["datasource_type"]))
             repository, _ = Repository.objects.get_or_create(
-                uri=request.data["uri"], datasource_type=request.data["datasource_type"], uuid=uuid
+                uri=request.data["uri"],
+                datasource_type=request.data["datasource_type"],
+                uuid=uuid,
+                defaults={"credential": credential},
             )
             # Create data set
             dataset = DataSet.objects.create(
@@ -334,7 +386,12 @@ class RepoList(generics.ListCreateAPIView):
             task_args = {"uri": request.data["uri"]}
 
             if "backend_args" in request.data:
-                task_args = request.data["backend_args"]
+                task_args = dict(request.data["backend_args"])
+
+            # The secret name is always the one of the repository
+            task_args.pop("secret_name", None)
+            if repository.credential:
+                task_args["secret_name"] = repository.credential.secret_name
 
             task = schedule_task(
                 "eventizer",
@@ -352,10 +409,52 @@ class RepoList(generics.ListCreateAPIView):
         return response.Response(serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
 
-class RepoDetail(generics.RetrieveDestroyAPIView):
+class CredentialSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Credential
+        fields = [
+            "secret_name",
+            "created_at",
+            "last_modified",
+        ]
+
+
+@extend_schema_view(
+    get=extend_schema(
+        parameters=[
+            OpenApiParameter("datasource_type", OpenApiTypes.STR, OpenApiParameter.QUERY),
+        ]
+    )
+)
+class CredentialList(generics.ListAPIView):
+    """List the credentials used by the repositories.
+
+    Only the names of the secrets are listed, never their values,
+    and only admin users can list them. Credentials can be filtered
+    by the type of the data sources of the repositories that use them.
+    """
+
+    serializer_class = CredentialSerializer
+    pagination_class = DataSourcesPaginator
+    permission_classes = [IsAdmin]
+    model = Credential
+
+    def get_queryset(self):
+        queryset = Credential.objects.all()
+
+        datasource = self.request.query_params.get("datasource_type")
+        if datasource is not None:
+            queryset = queryset.filter(repositories__datasource_type=datasource).distinct()
+
+        return queryset
+
+
+@extend_schema_view(patch=extend_schema(request=UpdateRepoSerializer))
+class RepoDetail(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = RepoDetailSerializer
     model = Repository
     lookup_field = "uuid"
+    http_method_names = ["get", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
         project = get_object_or_404(
@@ -366,6 +465,46 @@ class RepoDetail(generics.RetrieveDestroyAPIView):
         queryset = Repository.objects.filter(dataset__project=project).distinct()
 
         return queryset
+
+    def partial_update(self, request, *args, **kwargs):
+        """Change or remove the credential of a repository.
+
+        The credential is shared by all the projects of the repository,
+        so the tasks of the repository in every project are updated.
+        Their next jobs will use the new credential.
+        """
+        repository = self.get_object()
+
+        serializer = UpdateRepoSerializer(data=request.data)
+        if not serializer.is_valid():
+            return response.Response(serializer.errors, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+
+        secret_name = serializer.validated_data["credential"]
+
+        with transaction.atomic():
+            credential = None
+            if secret_name:
+                credential, _ = Credential.objects.get_or_create(secret_name=secret_name)
+
+            repository.credential = credential
+            repository.save()
+
+            for dataset in repository.dataset_set.select_related("task"):
+                if not dataset.task:
+                    continue
+
+                task_args = dict(dataset.task.task_args or {})
+                if credential:
+                    task_args["secret_name"] = credential.secret_name
+                else:
+                    task_args.pop("secret_name", None)
+
+                dataset.task.task_args = task_args
+                dataset.task.save()
+
+        response_serializer = self.get_serializer(repository)
+
+        return response.Response(response_serializer.data)
 
     def destroy(self, request, *args, **kwargs):
         project = get_object_or_404(

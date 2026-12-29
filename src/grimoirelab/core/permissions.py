@@ -31,3 +31,16 @@ class IsAuthenticated(BasePermission):
             return True
 
         return bool(request.user and request.user.is_authenticated)
+
+
+class IsAdmin(BasePermission):
+    """
+    Allows access only to admin users.
+    When `GRIMOIRELAB_AUTHENTICATION_REQUIRED` setting is False it always has permissions.
+    """
+
+    def has_permission(self, request, view):
+        if not settings.GRIMOIRELAB_AUTHENTICATION_REQUIRED:
+            return True
+
+        return bool(request.user and request.user.is_authenticated and request.user.is_superuser)

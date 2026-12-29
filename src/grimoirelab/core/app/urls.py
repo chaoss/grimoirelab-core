@@ -14,7 +14,10 @@ from sortinghat.core.views import SortingHatGraphQLView
 from ..views import api_login
 
 from grimoirelab.core.scheduler.urls import tasks_urlpatterns
-from grimoirelab.core.datasources.urls import ecosystems_urlpatterns
+from grimoirelab.core.datasources.urls import (
+    ecosystems_urlpatterns,
+    settings_urlpatterns,
+)
 
 
 urlpatterns = [
@@ -27,6 +30,8 @@ urlpatterns = [
             [
                 # Ecosystems and Projects API
                 path("ecosystems/", include(ecosystems_urlpatterns)),
+                # Settings, like the credentials used by the repositories
+                path("settings/", include(settings_urlpatterns)),
                 # SortingHat GraphQL API for identities
                 path(
                     "identities/",

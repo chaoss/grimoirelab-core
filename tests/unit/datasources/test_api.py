@@ -20,11 +20,13 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ObjectDoesNotExist
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from grimoirelab.core.datasources.models import (
+    Credential,
     Ecosystem,
     Project,
     Repository,
@@ -733,6 +735,258 @@ class RepoListApiTest(APITestCase):
         self.assertEqual(dataset["task"]["uuid"], self.task.uuid)
         self.assertEqual(dataset["task"]["job_interval"], 86400)
 
+    @patch("grimoirelab.core.datasources.api.schedule_task")
+    def test_create_repository_credential(self, mock_schedule_task):
+        """Test creating a repository with a new credential"""
+
+        mock_schedule_task.return_value = self.task
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "backend_args": {"owner": "example", "repository": "repo"},
+            "credential": "grimoirelab/github",
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["credential"], "grimoirelab/github")
+
+        credential = Credential.objects.get(secret_name="grimoirelab/github")
+        repository = Repository.objects.get(uuid=response.data["uuid"])
+        self.assertEqual(repository.credential, credential)
+
+        task_args = mock_schedule_task.call_args.args[1]
+        expected = {
+            "owner": "example",
+            "repository": "repo",
+            "secret_name": "grimoirelab/github",
+        }
+        self.assertDictEqual(task_args, expected)
+
+    @patch("grimoirelab.core.datasources.api.schedule_task")
+    def test_create_repository_existing_credential(self, mock_schedule_task):
+        """Test creating a repository with a credential that already exists"""
+
+        mock_schedule_task.return_value = self.task
+        credential = Credential.objects.create(secret_name="grimoirelab/github")
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "credential": "grimoirelab/github",
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Credential.objects.count(), 1)
+
+        repository = Repository.objects.get(uuid=response.data["uuid"])
+        self.assertEqual(repository.credential, credential)
+
+    @patch("grimoirelab.core.datasources.api.schedule_task")
+    def test_create_repository_no_credential(self, mock_schedule_task):
+        """Test that tasks don't get a secret name when there is no credential"""
+
+        mock_schedule_task.return_value = self.task
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "backend_args": {
+                "owner": "example",
+                "repository": "repo",
+                "secret_name": "grimoirelab/other",
+            },
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(response.data["credential"])
+
+        task_args = mock_schedule_task.call_args.args[1]
+        self.assertDictEqual(task_args, {"owner": "example", "repository": "repo"})
+
+    @patch("grimoirelab.core.datasources.api.schedule_task")
+    def test_create_repo_dataset_credential(self, mock_schedule_task):
+        """Test that new data sets of a repository use its credential"""
+
+        mock_schedule_task.return_value = self.task
+        credential = Credential.objects.create(secret_name="grimoirelab/github")
+        uuid = generate_uuid("https://github.com/example/repo", "github")
+        Repository.objects.create(
+            uri="https://github.com/example/repo",
+            datasource_type="github",
+            uuid=uuid,
+            credential=credential,
+        )
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "pull_request",
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["credential"], "grimoirelab/github")
+
+        task_args = mock_schedule_task.call_args.args[1]
+        self.assertEqual(task_args["secret_name"], "grimoirelab/github")
+
+    @patch("grimoirelab.core.datasources.api.schedule_task")
+    def test_create_repo_dataset_same_credential(self, mock_schedule_task):
+        """Test adding a data set to a repository with its same credential"""
+
+        mock_schedule_task.return_value = self.task
+        credential = Credential.objects.create(secret_name="grimoirelab/github")
+        uuid = generate_uuid("https://github.com/example/repo", "github")
+        Repository.objects.create(
+            uri="https://github.com/example/repo",
+            datasource_type="github",
+            uuid=uuid,
+            credential=credential,
+        )
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "pull_request",
+            "credential": "grimoirelab/github",
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["credential"], "grimoirelab/github")
+
+    def test_create_repo_dataset_different_credential(self):
+        """Test that the credential of an existing repository can't be changed"""
+
+        credential = Credential.objects.create(secret_name="grimoirelab/github")
+        uuid = generate_uuid("https://github.com/example/repo", "github")
+        repository = Repository.objects.create(
+            uri="https://github.com/example/repo",
+            datasource_type="github",
+            uuid=uuid,
+            credential=credential,
+        )
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "pull_request",
+            "credential": "grimoirelab/other",
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        error = "Repository 'https://github.com/example/repo' already exists with a different credential."
+        self.assertEqual(response.json(), {"non_field_errors": [error]})
+
+        repository.refresh_from_db()
+        self.assertEqual(repository.credential, credential)
+        self.assertFalse(Credential.objects.filter(secret_name="grimoirelab/other").exists())
+
+    def test_create_repo_dataset_credential_not_set(self):
+        """Test that a credential can't be set to an existing repository without one"""
+
+        uuid = generate_uuid("https://github.com/example/repo", "github")
+        Repository.objects.create(
+            uri="https://github.com/example/repo", datasource_type="github", uuid=uuid
+        )
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "pull_request",
+            "credential": "grimoirelab/github",
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        error = "Repository 'https://github.com/example/repo' already exists with a different credential."
+        self.assertEqual(response.json(), {"non_field_errors": [error]})
+
+    def test_create_repository_secret_arguments(self):
+        """Test that secrets can't be given as backend arguments"""
+
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "backend_args": {
+                "owner": "example",
+                "repository": "repo",
+                "api_token": "abcd",
+                "password": "1234",
+            },
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        error = (
+            "Secrets can't be given as backend arguments: api_token, password. "
+            "Store them in the secrets manager and set the credential of the repository."
+        )
+        self.assertEqual(response.json(), {"backend_args": [error]})
+        self.assertFalse(Repository.objects.exists())
+
+    def test_create_repository_invalid_backend_args(self):
+        """Test that backend arguments must be a JSON object"""
+
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "backend_args": ["example", "repo"],
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.json(), {"backend_args": ["Backend arguments must be a JSON object."]}
+        )
+
+    def test_create_repository_empty_credential(self):
+        """Test that the credential can't be empty"""
+
+        url = reverse(
+            "repo-list", kwargs={"ecosystem_name": "ecosystem1", "project_name": "project1"}
+        )
+        data = {
+            "uri": "https://github.com/example/repo",
+            "datasource_type": "github",
+            "category": "issue",
+            "credential": "",
+        }
+        response = self.client.post(url, data, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json(), {"credential": ["This field may not be blank."]})
+
     def test_add_repo_missing_parameters(self):
         """Test adding a repository with missing parameters"""
 
@@ -1025,6 +1279,104 @@ class RepoListApiTest(APITestCase):
         self.assertEqual(repo["categories"][0]["category"], "category2")
 
 
+class CredentialListApiTest(APITestCase):
+    """Unit tests for the Credential list API"""
+
+    def setUp(self):
+        user = get_user_model().objects.create(username="test", is_superuser=True)
+        self.client.force_authenticate(user=user)
+
+        github = Credential.objects.create(secret_name="grimoirelab/github")
+        gitlab = Credential.objects.create(secret_name="grimoirelab/gitlab")
+        Credential.objects.create(secret_name="grimoirelab/unused")
+
+        Repository.objects.create(
+            uuid="AAA",
+            uri="https://github.com/example/repo",
+            datasource_type="github",
+            credential=github,
+        )
+        Repository.objects.create(
+            uuid="BBB",
+            uri="https://github.com/example/repo-2",
+            datasource_type="github",
+            credential=github,
+        )
+        Repository.objects.create(
+            uuid="CCC",
+            uri="https://gitlab.com/example/repo",
+            datasource_type="gitlab",
+            credential=gitlab,
+        )
+
+    def test_list_credentials(self):
+        """Test that it returns the list of credentials"""
+
+        url = reverse("credential-list")
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 3)
+
+        secret_names = [credential["secret_name"] for credential in response.data["results"]]
+        self.assertListEqual(
+            secret_names, ["grimoirelab/github", "grimoirelab/gitlab", "grimoirelab/unused"]
+        )
+
+        credential = response.data["results"][0]
+        self.assertListEqual(
+            list(credential.keys()), ["secret_name", "created_at", "last_modified"]
+        )
+
+    def test_list_credentials_path(self):
+        """Test that credentials are listed under the settings path"""
+
+        self.assertEqual(reverse("credential-list"), "/api/v1/settings/credentials/")
+
+    def test_list_credentials_filter_datasource(self):
+        """Test that it returns the credentials used by a type of data source"""
+
+        url = reverse("credential-list")
+        response = self.client.get(url, {"datasource_type": "github"})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["secret_name"], "grimoirelab/github")
+
+    def test_list_credentials_authentication_required(self):
+        """Test that it returns an error if the user is not authenticated"""
+
+        self.client.logout()
+
+        url = reverse("credential-list")
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 403)
+
+    @override_settings(GRIMOIRELAB_AUTHENTICATION_REQUIRED=False)
+    def test_list_credentials_authentication_not_required(self):
+        """Test that credentials are listed when authentication is not required"""
+
+        self.client.logout()
+
+        url = reverse("credential-list")
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 3)
+
+    def test_list_credentials_admin_required(self):
+        """Test that it returns an error if the user is not an admin"""
+
+        user = get_user_model().objects.create(username="user")
+        self.client.force_authenticate(user=user)
+
+        url = reverse("credential-list")
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 403)
+
+
 class RepoDetailApiTest(APITestCase):
     """Unit tests for the Repository detail API"""
 
@@ -1124,6 +1476,186 @@ class RepoDetailApiTest(APITestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(response.data["detail"], "Authentication credentials were not provided.")
+
+
+class RepoCredentialApiTest(APITestCase):
+    """Unit tests for changing the credential of a repository"""
+
+    def setUp(self):
+        user = get_user_model().objects.create(username="test", is_superuser=True)
+        self.client.force_authenticate(user=user)
+        self.ecosystem = Ecosystem.objects.create(name="ecosystem1")
+        self.project = Project.objects.create(name="project1", ecosystem=self.ecosystem)
+        self.project2 = Project.objects.create(name="project2", ecosystem=self.ecosystem)
+        self.credential = Credential.objects.create(secret_name="grimoirelab/github")
+        self.repository = Repository.objects.create(
+            uuid="AAA",
+            uri="https://github.com/example/repo",
+            datasource_type="github",
+            credential=self.credential,
+        )
+
+        # The repository is shared by two projects
+        self.task1 = self._create_task("issue")
+        DataSet.objects.create(
+            project=self.project, repository=self.repository, category="issue", task=self.task1
+        )
+        self.task2 = self._create_task("pull_request")
+        DataSet.objects.create(
+            project=self.project2,
+            repository=self.repository,
+            category="pull_request",
+            task=self.task2,
+        )
+
+        self.url = reverse(
+            "repo-detail",
+            kwargs={
+                "ecosystem_name": "ecosystem1",
+                "project_name": "project1",
+                "uuid": "AAA",
+            },
+        )
+
+    def _create_task(self, category):
+        return EventizerTask.create_task(
+            task_args={
+                "owner": "example",
+                "repository": "repo",
+                "secret_name": "grimoirelab/github",
+            },
+            job_interval=3600,
+            job_max_retries=3,
+            datasource_type="github",
+            datasource_category=category,
+        )
+
+    def _assert_tasks_secret_name(self, secret_name):
+        for task in (self.task1, self.task2):
+            task.refresh_from_db()
+            expected = {"owner": "example", "repository": "repo"}
+            if secret_name:
+                expected["secret_name"] = secret_name
+            self.assertDictEqual(task.task_args, expected)
+
+    def test_change_credential(self):
+        """Test changing the credential of a repository"""
+
+        response = self.client.patch(self.url, {"credential": "grimoirelab/other"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["credential"], "grimoirelab/other")
+
+        self.repository.refresh_from_db()
+        self.assertEqual(self.repository.credential.secret_name, "grimoirelab/other")
+
+        # The tasks of the repository in all projects are updated
+        self._assert_tasks_secret_name("grimoirelab/other")
+
+        # Previous credentials are kept
+        self.assertTrue(Credential.objects.filter(secret_name="grimoirelab/github").exists())
+
+    def test_change_credential_existing(self):
+        """Test changing the credential of a repository to an existing one"""
+
+        credential = Credential.objects.create(secret_name="grimoirelab/other")
+
+        response = self.client.patch(self.url, {"credential": "grimoirelab/other"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(Credential.objects.count(), 2)
+
+        self.repository.refresh_from_db()
+        self.assertEqual(self.repository.credential, credential)
+
+    def test_set_credential(self):
+        """Test setting a credential to a repository without one"""
+
+        self.repository.credential = None
+        self.repository.save()
+        for task in (self.task1, self.task2):
+            task.task_args = {"owner": "example", "repository": "repo"}
+            task.save()
+
+        response = self.client.patch(self.url, {"credential": "grimoirelab/github"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["credential"], "grimoirelab/github")
+        self._assert_tasks_secret_name("grimoirelab/github")
+
+    def test_remove_credential(self):
+        """Test removing the credential of a repository"""
+
+        response = self.client.patch(self.url, {"credential": None}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsNone(response.data["credential"])
+
+        self.repository.refresh_from_db()
+        self.assertIsNone(self.repository.credential)
+        self._assert_tasks_secret_name(None)
+
+    def test_dataset_without_task(self):
+        """Test that data sets without a task are skipped"""
+
+        DataSet.objects.create(project=self.project, repository=self.repository, category="repo")
+
+        response = self.client.patch(self.url, {"credential": "grimoirelab/other"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self._assert_tasks_secret_name("grimoirelab/other")
+
+    def test_missing_credential(self):
+        """Test that the credential is required"""
+
+        response = self.client.patch(self.url, {}, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json(), {"credential": ["This field is required."]})
+        self._assert_tasks_secret_name("grimoirelab/github")
+
+    def test_empty_credential(self):
+        """Test that the credential can't be empty"""
+
+        response = self.client.patch(self.url, {"credential": ""}, format="json")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json(), {"credential": ["This field may not be blank."]})
+        self._assert_tasks_secret_name("grimoirelab/github")
+
+    def test_repo_not_in_project(self):
+        """Test that it returns an error if the repository is not in the project"""
+
+        project = Project.objects.create(name="project3", ecosystem=self.ecosystem)
+        url = reverse(
+            "repo-detail",
+            kwargs={
+                "ecosystem_name": "ecosystem1",
+                "project_name": project.name,
+                "uuid": "AAA",
+            },
+        )
+        response = self.client.patch(url, {"credential": "grimoirelab/other"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self._assert_tasks_secret_name("grimoirelab/github")
+
+    def test_put_not_allowed(self):
+        """Test that repositories can't be replaced"""
+
+        response = self.client.put(self.url, {"credential": "grimoirelab/other"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_unauthenticated_request(self):
+        """Test that it returns an error if no credentials were provided"""
+
+        self.client.force_authenticate(user=None)
+
+        response = self.client.patch(self.url, {"credential": "grimoirelab/other"}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self._assert_tasks_secret_name("grimoirelab/github")
 
 
 class CategoryDetailApiTest(APITestCase):

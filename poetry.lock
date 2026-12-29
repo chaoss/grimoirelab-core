@@ -1523,21 +1523,23 @@ grimoirelab-toolkit = ">=0.3"
 
 [[package]]
 name = "grimoirelab-toolkit"
-version = "1.2.10"
+version = "1.3.0"
 description = "Toolkit of common functions used across GrimoireLab"
 optional = false
-python-versions = "<4.0,>=3.10"
+python-versions = "<4.0,>=3.11"
 groups = ["main"]
 files = [
-    {file = "grimoirelab_toolkit-1.2.10-py3-none-any.whl", hash = "sha256:3f7678b22c725b613628493768f59751644932c20a3296c47c16e312b233dd3f"},
-    {file = "grimoirelab_toolkit-1.2.10.tar.gz", hash = "sha256:2f304978de8c9cd2f021b81964ae3a9657d3474f4a60cc5ce37e15c016cc0bc0"},
+    {file = "grimoirelab_toolkit-1.3.0-py3-none-any.whl", hash = "sha256:6f8b0e2e348dbe4cd2a459636c690f75500741e359f79ee1cde23be799b48653"},
+    {file = "grimoirelab_toolkit-1.3.0.tar.gz", hash = "sha256:88caab36995c526933c25d2446c026eda6ae0109edda9c43aaa006a6ce8c3ea7"},
 ]
 
 [package.dependencies]
+hvac = {version = ">=2.3.0,<3.0.0", optional = true, markers = "extra == \"hashicorp-manager\" or extra == \"openbao-manager\""}
 python-dateutil = ">=2.8.2,<3.0.0"
 
 [package.extras]
 hashicorp-manager = ["hvac (>=2.3.0,<3.0.0)"]
+openbao-manager = ["hvac (>=2.3.0,<3.0.0)"]
 
 [[package]]
 name = "grpcio"
@@ -1626,6 +1628,24 @@ groups = ["dev"]
 files = [
     {file = "httpretty-1.1.4.tar.gz", hash = "sha256:20de0e5dd5a18292d36d928cc3d6e52f8b2ac73daec40d41eb62dee154933b68"},
 ]
+
+[[package]]
+name = "hvac"
+version = "2.4.0"
+description = "HashiCorp Vault API client"
+optional = false
+python-versions = "<4.0,>=3.8"
+groups = ["main"]
+files = [
+    {file = "hvac-2.4.0-py3-none-any.whl", hash = "sha256:008db5efd8c2f77bd37d2368ea5f713edceae1c65f11fd608393179478649e0f"},
+    {file = "hvac-2.4.0.tar.gz", hash = "sha256:e0056ad9064e7923e874e6769015b032580b639e29246f5ab1044f7959c1c7e0"},
+]
+
+[package.dependencies]
+requests = ">=2.27.1,<3.0.0"
+
+[package.extras]
+parser = ["pyhcl (>=0.4.4,<0.5.0)"]
 
 [[package]]
 name = "identify"
@@ -2358,14 +2378,14 @@ xml = ["lxml (>=4.9.2)"]
 
 [[package]]
 name = "perceval"
-version = "1.6.2"
+version = "1.7.0"
 description = "Send Sir Perceval on a quest to fetch and gather data from software repositories."
 optional = false
-python-versions = "<4.0,>=3.10"
+python-versions = "<4.0,>=3.11"
 groups = ["main"]
 files = [
-    {file = "perceval-1.6.2-py3-none-any.whl", hash = "sha256:86967f93e35e128a28b0ae1548412ffbe02416f9ae036fb020bd938e8df3aa1d"},
-    {file = "perceval-1.6.2.tar.gz", hash = "sha256:ee95a4386990b06f6b7f621c4c15e6b38e7d561889a7e4c9d4ba1d63b492b245"},
+    {file = "perceval-1.7.0-py3-none-any.whl", hash = "sha256:4fa9bdf5c6d06682fe58ea327a532cc796ec163ce7e44a90d7a1ecba2d216f7b"},
+    {file = "perceval-1.7.0.tar.gz", hash = "sha256:31fde2d75ee59b4b41592fc380d1fafe9bf4b3722adac1ddf19d861817866f2f"},
 ]
 
 [package.dependencies]
@@ -3442,4 +3462,4 @@ dev = ["pytest", "setuptools"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.11"
-content-hash = "a8de6ca8fc6797162c1d2639668863b9f9a21cb8e2f75840b2ce27c6b4a8f18b"
+content-hash = "d1b9baca03096acd7b6952587458f2346ba73abd5e235f42b5bf06b50d6303ad"
