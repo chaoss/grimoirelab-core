@@ -17,7 +17,6 @@
 #
 
 import logging
-import multiprocessing
 import signal
 import time
 
@@ -29,6 +28,7 @@ import redis
 from rq.connections import parse_connection
 import structlog
 
+from ..processes import mp_context, setup_child_process
 from .consumer import Consumer
 
 
@@ -36,12 +36,6 @@ ConsumerData = namedtuple("ConsumerData", ["name", "pid", "process"])
 
 
 logger = structlog.get_logger(__name__)
-
-# Consumers must run in forked processes. They rely on the state of the
-# parent process (Django settings, structlog configuration), which is not
-# available when they are started with 'spawn' or 'forkserver', the
-# default start method on Linux since Python 3.14.
-_mp_context = multiprocessing.get_context("fork")
 
 
 class ConsumerPool:
@@ -97,7 +91,7 @@ class ConsumerPool:
         self.verbose = verbose
         self._consumers = {}
         self.connection = connection
-        self._stop_event = _mp_context.Event()
+        self._stop_event = mp_context.Event()
 
     def start(self, burst: bool = False):
         """Start the consumer pool.
@@ -163,7 +157,10 @@ class ConsumerPool:
             "connection_pool_class": connection_pool_class,
             "connection_pool_kwargs": connection_pool_kwargs,
             "burst": burst,
-            "consumer_class": self.CONSUMER_CLASS,
+            # Pass the class by its import path. The child process can import
+            # it only once Django is set up, because consumer modules may load
+            # Django models.
+            "consumer_class": f"{self.CONSUMER_CLASS.__module__}.{self.CONSUMER_CLASS.__qualname__}",
             "stream_name": self.stream_name,
             "consumer_group": self.group_name,
             "consumer_name": name,
@@ -173,7 +170,7 @@ class ConsumerPool:
         }
         kwargs.update(self.extra_consumer_kwargs)
 
-        process = _mp_context.Process(target=_run_consumer, name=name, kwargs=kwargs)
+        process = mp_context.Process(target=_run_consumer, name=name, kwargs=kwargs)
         process.start()
 
         data = ConsumerData(name=name, pid=process.pid, process=process)
@@ -258,12 +255,20 @@ class ConsumerPool:
 
 
 def _run_consumer(
-    consumer_class: type[Consumer],
+    consumer_class: str,
     *args,
     **kwargs,
 ):
     # Ignore SIGINT signal to avoid being killed when pressing Ctrl+C
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+    # Load Django and the logging configuration in the new process
+    # before importing the consumer class.
+    setup_child_process()
+
+    from django.utils.module_loading import import_string
+
+    consumer_class = import_string(consumer_class)
 
     connection_class = kwargs.pop("connection_class")
     connection_pool_class = kwargs.pop("connection_pool_class")

@@ -1,0 +1,12 @@
+---
+title: Child processes no longer depend on 'fork'
+category: fixed
+author: Swastik Dutt <swastikdutt@gmail.com>
+issue: 228
+notes: >
+  Consumers and the maintenance process of the server are now
+  started with the 'spawn' method of `multiprocessing`, instead
+  of `fork`, which can cause deadlocks when the parent process
+  runs several threads. Each child process sets up Django and
+  the logging configuration on its own, so they work the same
+  way on every platform and Python version.

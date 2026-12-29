@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import logging
-import multiprocessing
 import os
 import time
 import typing
@@ -37,6 +36,8 @@ import structlog
 from django.conf import settings
 from django.db import connections, OperationalError
 from urllib3.util import create_urllib3_context
+
+from grimoirelab.core.processes import mp_context, setup_child_process
 
 if typing.TYPE_CHECKING:
     from click import Context
@@ -140,6 +141,8 @@ def server(ctx: Context, web: bool, maintenance_interval: int):
 
 
 def periodic_maintain_tasks(interval):
+    setup_child_process()
+
     from grimoirelab.core.scheduler.scheduler import maintain_tasks
 
     while True:
@@ -164,9 +167,7 @@ def periodic_maintain_tasks(interval):
 def _maintenance_process(maintenance_interval):
     """Process to run maintenance tasks periodically."""
 
-    # Use 'fork' because the process needs the Django setup of the parent.
-    # Python 3.14 changed the default start method on Linux to 'forkserver'.
-    process = multiprocessing.get_context("fork").Process(
+    process = mp_context.Process(
         target=periodic_maintain_tasks, args=(maintenance_interval,), daemon=True
     )
     process.start()

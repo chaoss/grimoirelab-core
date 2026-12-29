@@ -16,8 +16,11 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 #
 
+import multiprocessing.context
 import os
+import pathlib
 import signal
+import tempfile
 import threading
 import time
 
@@ -27,6 +30,7 @@ from grimoirelab.core.consumers.consumer_pool import ConsumerPool
 from grimoirelab.core.consumers.consumer import Consumer
 
 from ..base import GrimoireLabTestCase
+from .spawned_consumer import MarkerConsumerPool
 
 
 logger = structlog.get_logger(__name__)
@@ -145,3 +149,25 @@ class TestConsumerPool(GrimoireLabTestCase):
 
         # Ensure that the consumers are stopped
         pool.force_stop()
+
+    def test_consumer_runs_in_spawned_process(self):
+        """Test whether consumers that need Django models run in spawned processes"""
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            marker_path = pathlib.Path(tmpdir) / "consumer"
+
+            pool = MarkerConsumerPool(
+                connection=self.conn,
+                stream_name="test_stream",
+                group_name="test_group",
+                num_consumers=1,
+                stream_block_timeout=100,
+                marker_path=str(marker_path),
+            )
+            pool._create_consumer_group()
+            consumer = pool.create_consumer(burst=True)
+            consumer.process.join(timeout=60)
+
+            self.assertIsInstance(consumer.process, multiprocessing.context.SpawnProcess)
+            self.assertEqual(consumer.process.exitcode, 0)
+            self.assertEqual(marker_path.read_text(), consumer.name)
