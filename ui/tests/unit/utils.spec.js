@@ -143,4 +143,32 @@ describe('utils/guessDatasource', () => {
     const result = guessDatasource('https://example.com/project')
     expect(await result).toBeUndefined()
   })
+
+  test.each([
+    [
+      'https://git.fb1.uni-bremen.de/davrot/forgejo-aneksajo.git',
+      'https://git.fb1.uni-bremen.de/davrot/forgejo-aneksajo'
+    ],
+    ['https://codeberg.org/forgejo/forgejo.git/', 'https://codeberg.org/forgejo/forgejo'],
+    ['git+https://codeberg.org/forgejo/forgejo', 'https://codeberg.org/forgejo/forgejo'],
+    [
+      'git+https://codeberg.org/forgejo/forgejo.git@v13.0.0',
+      'https://codeberg.org/forgejo/forgejo'
+    ],
+    ['git+http://git.example.org/repo.git#src/lib', 'http://git.example.org/repo'],
+    ['git://git.savannah.gnu.org/emacs.git', 'git://git.savannah.gnu.org/emacs']
+  ])('Returns Git repo from other hosts for %s', async (location, url) => {
+    const result = await guessDatasource(location)
+    expect(result.datasource).toBe('git')
+    expect(result.url).toBe(url)
+  })
+
+  test.each([
+    'https://example.com/downloads/project-1.0.tar.gz',
+    'https://git.example.org/repo',
+    'git+ssh://git@example.org/repo.git',
+    'NOASSERTION'
+  ])('Does not return a Git repo for %s', async (location) => {
+    expect(await guessDatasource(location)).toBeUndefined()
+  })
 })

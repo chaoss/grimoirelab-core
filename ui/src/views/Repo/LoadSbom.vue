@@ -91,9 +91,11 @@ export default {
             datasource = await guessDatasource(item.homepage)
           }
           if (datasource && !urls.some((url) => url.url === datasource.url)) {
+            // Repositories from other Git hosts only have commits to analyze
+            const isForge = datasource.datasource !== 'git'
             Object.assign(datasource, {
-              has_issues: true,
-              has_pull_requests: true
+              has_issues: isForge,
+              has_pull_requests: isForge
             })
             urls.push(datasource)
           }
